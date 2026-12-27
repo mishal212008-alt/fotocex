@@ -11,36 +11,45 @@ def preview():
 
 def check(path):
     page.goto((Path(__file__).resolve().parents[1]/'index.html').as_uri())
-    page.set_input_files('#file',path)
+    with page.expect_file_chooser() as chooser:
+        page.tap('#drop')
+    chooser.value.set_files(path)
     page.wait_for_selector('.tile .save', timeout=5000)
     before=preview()
+    assert page.locator('#stageAuto').is_visible()
+    page.tap('#stageAuto')
+    after=preview()
+    changed=not np.array_equal(before,after)
+    assert page.locator('#stageControls').is_visible() == changed
+    if not changed:
+        assert 'не обнаружен' in page.inner_text('#stageMessage')
     page.click('#settingsBtn')
     page.locator('.sec.closed h2').filter(has_text='Цвет').click(timeout=3000)
-    page.locator('#stageAuto').click(timeout=3000)
-    after=preview()
     page.locator('#sat').fill('30')
     richer=preview()
-    assert page.input_value('#stageRange') == '100'
+    if changed: assert page.input_value('#stageRange') == '100'
     assert np.ptp(richer,axis=1).mean() > np.ptp(after,axis=1).mean()
     page.locator('#sat').fill('0')
     assert np.array_equal(after,preview())
-    page.click('#stageCompare')
-    assert np.array_equal(before,preview())
-    if not np.array_equal(before,after):
-        page.click('#sheetDone')
-        with page.expect_download(timeout=5000) as download:
-            page.locator('.tile .save').first.click(timeout=5000)
-        with Image.open(download.value.path()) as jpg:
-            assert jpg.size == (1080,1350)
-            rgb=np.asarray(jpg.resize((100,125)),dtype=float)
-            assert np.mean(abs(rgb[:,:,2]-rgb[:,:,1])) < np.mean(abs(before[:,2]-before[:,1]))
-        page.click('#settingsBtn')
-    page.click('#stageCompare')
-    assert np.array_equal(after,preview())
-    page.locator('#stageRange').fill('50')
-    half=preview()
-    page.click('#stageUndo')
-    assert np.array_equal(before,preview())
+    page.click('#sheetDone')
+    if changed:
+        page.tap('#stageCompare')
+        assert np.array_equal(before,preview())
+    with page.expect_download(timeout=5000) as download:
+        page.locator('.tile .save').first.click(timeout=5000)
+    with Image.open(download.value.path()) as jpg:
+        assert jpg.size == (1080,1350)
+        rgb=np.asarray(jpg.resize((100,125)),dtype=float)
+        if changed: assert np.mean(abs(rgb[:,:,2]-rgb[:,:,1])) < np.mean(abs(before[:,2]-before[:,1]))
+    half=after
+    if changed:
+        page.tap('#stageCompare')
+        assert np.array_equal(after,preview())
+        page.locator('#stageRange').fill('50')
+        half=preview()
+        page.tap('#stageUndo')
+        assert np.array_equal(before,preview())
+    page.click('#settingsBtn')
     page.locator('#bright').fill('15')
     assert not np.array_equal(before,preview())
     page.click('#resetColor')
@@ -49,10 +58,11 @@ def check(path):
 
 with sync_playwright() as engine, tempfile.TemporaryDirectory() as folder:
     browser=engine.chromium.launch(executable_path=os.getenv('CHROMIUM'))
-    page=browser.new_page(viewport={'width':390,'height':844},offline=True)
+    page=browser.new_page(viewport={'width':390,'height':844},offline=True,is_mobile=True,has_touch=True)
+    page.set_default_timeout(4000)
     errors=[]
     page.on('pageerror',lambda e: errors.append(e.name))
-    for tint in [(0,0,0),(0,0,75),(45,0,65),(75,0,40)]:
+    for tint in [(0,0,0),(9,0,23),(0,0,75),(45,0,65),(75,0,40)]:
         path=Path(folder)/'gradient.png'
         data=np.tile(np.arange(30,180,dtype=np.uint8)[:,None,None],(1,120,3))
         data[40:55,20:100]=[170,125,95]

@@ -238,6 +238,13 @@ button, label, select { touch-action: manipulation; }
   }
 }
 :root { --ov-bg: #0E1013; --ov-fg: #F2F4F7; --ov-line: #3A404B; }
+#stageQuick { scroll-margin-top: 8px; text-align: center; }
+#stageAuto { width: 100%; border-color: var(--accent); }
+#stageMessage:empty { display: none; }
+#stageMessage { margin: 8px 0; }
+#stagePreview { display: block; margin: 8px auto; max-width: 100%; max-height: min(38dvh, 360px); }
+#stageControls .row { text-align: left; margin: 8px 0; }
+#stageControls .linkbtn { margin-left: 16px; min-height: 44px; }
 .btn.quick { width: 100%; background: var(--ink); color: var(--panel); border-color: var(--ink); padding: 14px 18px; font-size: 16px; }
 .btn.quick:hover:not(:disabled) { background: var(--ink); opacity: 0.9; }
 .quickhint { margin: -6px 0 0; }
@@ -351,13 +358,6 @@ body.crop-open { overflow: hidden; }
 
       <section class="sec">
         <h2 class="label"><span class="setting-label"><svg class="setting-icon" aria-hidden="true" focusable="false" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="5" r="3"/><circle cx="5" cy="10" r="3"/><circle cx="11" cy="10" r="3"/></svg>Цвет</span></h2>
-        <button class="btn" type="button" id="stageAuto" aria-pressed="false">Убрать засветы</button>
-        <div id="stageControls" hidden>
-          <div class="row"><label for="stageRange">Сила</label><output class="mono" id="stageValue"></output><input type="range" id="stageRange" min="1" max="100"></div>
-          <button class="btn small" id="stageCompare" type="button">До коррекции</button>
-          <button class="linkbtn" id="stageUndo" type="button">Отменить</button>
-          <p class="note">Для всех фото с цветным светом. Сравнение меняет только просмотр. Выбитые детали не восстановятся.</p>
-        </div>
         <div class="row"><label for="auto"><svg class="setting-icon" aria-hidden="true" focusable="false" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="m3 13 9-9m-3 3 3 3M4 2v4M2 4h4m7 7v4m-2-2h4"/></svg>Авто-улучшение</label><output id="o-auto" class="mono"></output><input id="auto" type="range" min="0" max="100" step="1"></div>
         <div class="row"><label for="sharp"><svg class="setting-icon" aria-hidden="true" focusable="false" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="m8 2 6 11H2z"/></svg>Резкость</label><output id="o-sharp" class="mono"></output><input id="sharp" type="range" min="0" max="100" step="1"></div>
         <div class="row"><label for="nature"><svg class="setting-icon" aria-hidden="true" focusable="false" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3c-7-1-11 2-10 7s12 3 10-7ZM3 13l6-6"/></svg>Небо и зелень</label><output id="o-nature" class="mono"></output><input id="nature" type="range" min="0" max="100" step="1"></div>
@@ -447,6 +447,18 @@ body.crop-open { overflow: hidden; }
         <strong>Добавь фото</strong>
         <span>Нажми и выбери из галереи. На компьютере можно перетащить сюда или вставить через Ctrl+V.</span>
         <input class="sr" id="file" type="file" accept="image/*" multiple tabindex="-1">
+      </div>
+
+      <div id="stageQuick" hidden>
+        <button class="btn" type="button" id="stageAuto" aria-pressed="false">Убрать засветы</button>
+        <p id="stageMessage" role="status" class="hint"></p>
+        <div id="stageControls" hidden>
+          <canvas id="stagePreview" aria-label="Предпросмотр коррекции"></canvas>
+          <div class="row"><label for="stageRange">Сила</label><output class="mono" id="stageValue"></output><input type="range" id="stageRange" min="1" max="100"></div>
+          <button class="btn small" id="stageCompare" type="button">Показать до</button>
+          <button class="linkbtn" id="stageUndo" type="button">Отменить</button>
+          <p class="note">Сравнение меняет только просмотр. Сохранится обработанный кадр.</p>
+        </div>
       </div>
 
       <div class="chips qmodes" id="qmodes" role="group" aria-label="Режим быстрого монтажа"></div>
@@ -835,14 +847,17 @@ body.crop-open { overflow: hidden; }
       const r = d[i], g = d[i+1], b = d[i+2];
       if (d[i+3] < 128 || Math.max(r,g,b) < 28 || Math.min(r,g,b) > 236) continue;
       total++;
-      if (b - g < 14 || b < r - 50 || Math.max(r,b) - g < 24) continue;
+      if (b - g < 14 || b < r - 50 || Math.max(r,b) - g < 19) continue;
       red.push(r-g); blue.push(b-g); green.push(g); excess.push(Math.max(r,b)-g);
     }
     const n = blue.length;
-    if (n < 8 || n < total * .54) return null;
+    if (n < 8 || n < total * .45) return null;
     const sort = a => a.sort((x,y) => x-y);
     const median = a => sort(a)[n >> 1];
-    const strength = clamp((n / total - .54) * 4, 0, 1) * clamp((median(excess)-24)/24, 0, 1);
+    const cast = median(excess);
+    // Weaker casts need broader coverage and a magenta component.
+    if (cast < 30 && (n/total < .72 || median(red) < 5)) return null;
+    const strength = clamp((n/total - .36)/.43, .2, 1) * clamp((cast-14)/28, .3, 1);
     const bg = median(blue), rg = median(red), mid = median(green);
     // Require evidence across different tones, not just a flat coloured wall.
     if (!strength || green[Math.floor(n*.9)] - green[Math.floor(n*.1)] < 24) return null;
@@ -852,6 +867,7 @@ body.crop-open { overflow: hidden; }
   function correctStage(d, w, h, profile, amount) {
     if (!profile || !amount) return;
     const { bg, rg, mid, strength, fog } = profile;
+    const intense = clamp((Math.max(bg,rg)-28)/24, 0, 1);
     // Sparse local means. Interpolate between cell centres to avoid seams.
     const size = Math.max(4, Math.ceil(Math.max(w,h)/26));
     const cols = Math.ceil(w/size), rows = Math.ceil(h/size);
@@ -890,25 +906,57 @@ body.crop-open { overflow: hidden; }
         const lift = .24*db + .27*dr - fog*(1-g/255) + .15*(g-mean)
           - .004*Math.max(0,g-185)**2;
         const residual = Math.max(0,b-g-db);
-        d[i] = r + mix*(lift-dr+7);
-        d[i+1] = g + mix*lift;
-        d[i+2] = b + mix*(lift-db-5-.35*residual);
+        // Suppress the remaining blue only in pixels matching strong stage
+        // light. Return energy to red/green instead of desaturating the frame.
+        const redDiff = r-g-dr+7;
+        const blueDiff = b-g-db-5-.35*residual;
+        const room = clamp((235-g-lift)/65, 0, 1);
+        const boost = intense * room * clamp((b-g-8)/25, 0, 1);
+        const cool = Math.min(44, Math.max(0, blueDiff));
+        const warmth = clamp((redDiff+10)/26, 0, 1) * clamp((65-redDiff)/30, 0, 1);
+        const light = lift + boost * (6*clamp(g/60,0,1) + .18*cool);
+        d[i] = r + mix*(light-dr+7 + boost*(.24*cool+7*warmth));
+        d[i+1] = g + mix*light;
+        d[i+2] = b + mix*(light-db-5-.35*residual - boost*(.78*cool+4*warmth));
       }
     }
   }
 
   let stageAmount = 0, stageBefore = false;
   function setStage(value, before = false) {
+    if (stageAmount !== value) {
+      shareCache = null;
+      $('shareBtn').textContent = 'Поделиться';
+    }
     stageAmount = value;
+    $('stageMessage').textContent = '';
+    $('stageAuto').textContent = value ? 'Убрать засветы · включено' : 'Убрать засветы';
     stageBefore = before;
     $('stageControls').hidden = !value;
     $('stageRange').value = value;
     $('stageValue').textContent = value + '%';
-    $('stageCompare').textContent = before ? 'Показать результат' : 'До коррекции';
+    $('stageCompare').textContent = before ? 'Показать результат' : 'Показать до';
     $('stageAuto').setAttribute('aria-pressed', String(!!value));
     schedule(null);
   }
-  $('stageAuto').onclick = () => setStage(100);
+  $('stageAuto').onclick = () => {
+    if (!photos.some(p => !p.sample && p.stage)) {
+      $('stageMessage').textContent = 'Цветной засвет не обнаружен. Фото оставлено без изменений.';
+      return;
+    }
+    setStage(100);
+    $('stageQuick').scrollIntoView({ block: 'start' });
+  };
+  function updateStagePreview() {
+    if (!stageAmount) return;
+    const affected = photos.filter(p => !p.sample && p.stage);
+    if (!affected.length) { setStage(0); return; }
+    const p = affected[0], scale = 420 / Math.max(p.w, p.h);
+    const dimensions = { w: Math.max(1, Math.round(p.w*scale)), h: Math.max(1, Math.round(p.h*scale)) };
+    renderFormat($('stagePreview'), p, dimensions, false, buildAdjust(p), true);
+    const count = photos.length > 1 ? ' · Обработано ' + affected.length + ' из ' + photos.length : '';
+    $('stageMessage').textContent = (stageBefore ? 'До коррекции' : 'После коррекции') + count;
+  }
   $('stageRange').oninput = e => setStage(+e.target.value);
   $('stageUndo').onclick = () => setStage(0);
   $('stageCompare').onclick = () => setStage(stageAmount, !stageBefore);
@@ -1118,6 +1166,7 @@ body.crop-open { overflow: hidden; }
       const todo = dirtyAll ? photos.slice() : Array.from(dirty);
       dirty.clear(); dirtyAll = false;
       todo.forEach(renderPhoto);
+      updateStagePreview();
     });
   }
   function renderPhoto(p) {
@@ -1135,6 +1184,9 @@ body.crop-open { overflow: hidden; }
   let shareCache = null;
   function buildList() {
     shareCache = null; $('shareBtn').textContent = 'Поделиться';
+    $('stageQuick').hidden = !photos.some(p => !p.sample);
+    if (!stageAmount) $('stageMessage').textContent = '';
+    if (stageAmount && !photos.some(p => !p.sample && p.stage)) setStage(0);
     list.textContent = '';
     if (!photos.length) {
       list.append(el('p', { class: 'empty', text: 'Пока ни одного фото. Перетащи файлы в рамку выше.' }));
@@ -1204,6 +1256,7 @@ body.crop-open { overflow: hidden; }
     $('galBtn').disabled = busy || !real || !nf;
     $('galBtn').textContent = frames ? 'В галерею (' + frames + ')' : 'В галерею';
     $('shareBtn').disabled = busy || !real || !nf;
+    $('stageAuto').disabled = busy || !real;
     $('quickBtn').disabled = busy || !real;
     $('collageBtn').disabled = busy || real < 2;
     document.querySelectorAll('.save').forEach(b => { b.disabled = busy; });
@@ -2133,6 +2186,7 @@ body.crop-open { overflow: hidden; }
     const n = $(id); n.value = S[key];
     n.addEventListener('input', () => {
       S[key] = parseFloat(n.value);
+      if (stageAmount && key === 'sat') { shareCache = null; $('shareBtn').textContent = 'Поделиться'; }
       syncRangeOutput(key);
       clearTimeout(rangeSave);
       rangeSave = setTimeout(persistRange, 150);
